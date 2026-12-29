@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Shanya 3D</title>
+  <title>Shanya — Star Destroyer</title>
   <style>
-    body { margin: 0; overflow: hidden; background: #1a1a1a; touch-action: none; font-family: sans-serif; }
+    body { margin: 0; overflow: hidden; background: #050510; touch-action: none; font-family: sans-serif; }
     #joystick-zone { position: absolute; bottom: 30px; left: 30px; width: 120px; height: 120px; z-index: 5; }
     .action-btns {
       position: absolute; bottom: 35px; right: 25px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; z-index: 5;
     }
     .round-btn {
       width: 72px; height: 72px; border-radius: 50%;
-      background: rgba(255, 255, 255, 0.3); border: 2px solid #fff;
+      background: rgba(255, 255, 255, 0.25); border: 2px solid #fff;
       color: #fff; font-weight: bold; font-size: 13px;
       display: flex; align-items: center; justify-content: center; user-select: none;
     }
@@ -21,26 +21,17 @@
       position: absolute; top: 15px; left: 15px; display: flex; gap: 8px; z-index: 10;
     }
     .btn {
-      background: rgba(0, 0, 0, 0.6); color: #fff; border: 1px solid #fff;
+      background: rgba(0, 0, 0, 0.65); color: #fff; border: 1px solid #fff;
       padding: 6px 10px; border-radius: 8px; font-size: 13px;
     }
     #loading {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      color: #fff; font-size: 16px; background: rgba(0,0,0,0.8); padding: 15px 25px; border-radius: 12px; z-index: 20; text-align: center;
+      color: #fff; font-size: 15px; background: rgba(0,0,0,0.85); padding: 15px 25px; border-radius: 12px; z-index: 20; text-align: center;
     }
   </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com",
-        "three/addons/": "https://unpkg.com"
-      }
-    }
-  </script>
-  <script src="https://unpkg.com"></script>
 </head>
 <body>
-  <div id="loading">Загрузка 3D-мира...</div>
+  <div id="loading">Подключение движка...</div>
   <div id="controls">
     <button class="btn" id="scale-down">Собака -</button>
     <button class="btn" id="scale-up">Собака +</button>
@@ -52,94 +43,117 @@
     <div id="run-btn" class="round-btn">БЕГ</div>
   </div>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-
+  <script>
     const loadingEl = document.getElementById('loading');
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 20, 120);
+    const DOG_FILE = './Meshy_AI_tripo_poly_a6ed1ef8_41d2_4bd2_a90f_20261229_animate.glb';
+    const MAP_FILE = encodeURI('./star_destroyer_hallway (2).glb');
 
-    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    document.body.appendChild(renderer.domElement);
-
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.5);
-    scene.add(hemiLight);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    dirLight.position.set(15, 30, 15);
-    scene.add(dirLight);
-
-    // Временный пол, чтобы собака не падала в пустоту, пока не загрузится карта
-    const tempFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      new THREE.MeshStandardMaterial({ color: 0xd9b37c })
-    );
-    tempFloor.rotation.x = -Math.PI / 2;
-    scene.add(tempFloor);
-
-    const loader = new GLTFLoader();
-    let dog, mixer, anims = {}, currentAction = null;
-    let mapMeshes = [tempFloor];
-    let isSniffing = false, isRunningBtn = false;
-
-    // 1. Загрузка собаки
-    loader.load('./dog.glb', (gltf) => {
-      dog = gltf.scene;
-      dog.position.set(0, 2, 0);
-      scene.add(dog);
-      loadingEl.style.display = 'none';
-
-      const clips = gltf.animations;
-      if (clips && clips.length > 0) {
-        mixer = new THREE.AnimationMixer(dog);
-        if (clips[2]) {
-          anims.sniff = mixer.clipAction(clips[2]);
-          anims.sniff.setLoop(THREE.LoopOnce);
-          anims.sniff.clampWhenFinished = true;
-        }
-        if (clips[5]) anims.idle = mixer.clipAction(clips[5]);
-        if (clips[8]) anims.run = mixer.clipAction(clips[8]);
-        if (clips[9]) anims.walk = mixer.clipAction(clips[9]);
-
-        mixer.addEventListener('finished', (e) => {
-          if (e.action === anims.sniff) isSniffing = false;
-        });
-
-        switchAnim(anims.idle);
-      }
-    }, undefined, (err) => {
-      loadingEl.innerText = 'Не найден файл dog.glb в репозитории';
-    });
-
-    // 2. Загрузка локации
-    loader.load('./map.glb', (gltf) => {
-      const map = gltf.scene;
-      scene.add(map);
-      scene.remove(tempFloor);
-      mapMeshes = [];
-      map.traverse((child) => { if (child.isMesh) mapMeshes.push(child); });
-    }, undefined, (err) => {
-      console.log('Файл map.glb пока не загружен, используется песчаный пол');
-    });
-
-    function switchAnim(nextAction) {
-      if (!nextAction || nextAction === currentAction) return;
-      if (currentAction) currentAction.fadeOut(0.2);
-      nextAction.reset().fadeIn(0.2).play();
-      currentAction = nextAction;
+    function loadScript(url) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = url;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Ошибка загрузки: ' + url));
+        document.head.appendChild(s);
+      });
     }
 
-    document.getElementById('scale-down').onclick = () => { if (dog) dog.scale.multiplyScalar(0.5); };
-    document.getElementById('scale-up').onclick = () => { if (dog) dog.scale.multiplyScalar(2.0); };
-    document.getElementById('reset-pos').onclick = () => { if (dog) { dog.position.set(0, 5, 0); velocityY = 0; } };
+    async function init() {
+      try {
+        const cdn = 'https://' + 'https://cloudflare.com';
+        await loadScript(cdn + 'three.js/r128/three.min.js');
+        await loadScript('https://' + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js');
+        await loadScript(cdn + 'nipplejs/0.10.1/nipplejs.min.js');
+        loadingEl.innerText = 'Загрузка коридора и собаки...';
+        startGame();
+      } catch (e) {
+        loadingEl.innerText = e.message;
+      }
+    }
 
-    let moveForward = 0, moveTurn = 0;
-    if (window.nipplejs) {
-      const joystick = window.nipplejs.create({
+    function startGame() {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050510);
+      scene.fog = new THREE.Fog(0x050510, 15, 100);
+
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      document.body.appendChild(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xddeeff, 0x222233, 1.4));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+      dirLight.position.set(10, 25, 10);
+      scene.add(dirLight);
+
+      const loader = new THREE.GLTFLoader();
+      let dog, mixer, anims = {}, currentAction = null;
+      let mapMeshes = [], loadedCount = 0;
+      let isSniffing = false, isRunningBtn = false, velocityY = 0;
+
+      function checkReady() {
+        loadedCount++;
+        if (loadedCount >= 2) loadingEl.style.display = 'none';
+      }
+
+      // 1. Загрузка коридора Звёздного Разрушителя
+      loader.load(MAP_FILE, (gltf) => {
+        const map = gltf.scene;
+        scene.add(map);
+        map.traverse((child) => { if (child.isMesh) mapMeshes.push(child); });
+        checkReady();
+      }, undefined, () => {
+        loadingEl.innerText = 'Не удалось загрузить файл коридора';
+      });
+
+      // 2. Загрузка собаки
+      loader.load(DOG_FILE, (gltf) => {
+        dog = gltf.scene;
+        dog.position.set(0, 2, 0);
+        scene.add(dog);
+
+        const clips = gltf.animations;
+        if (clips && clips.length > 0) {
+          mixer = new THREE.AnimationMixer(dog);
+          if (clips[2]) {
+            anims.sniff = mixer.clipAction(clips[2]);
+            anims.sniff.setLoop(THREE.LoopOnce);
+            anims.sniff.clampWhenFinished = true;
+          }
+          if (clips[5]) anims.idle = mixer.clipAction(clips[5]);
+          if (clips[8]) anims.run = mixer.clipAction(clips[8]);
+          if (clips[9]) anims.walk = mixer.clipAction(clips[9]);
+
+          mixer.addEventListener('finished', (e) => {
+            if (e.action === anims.sniff) isSniffing = false;
+          });
+          switchAnim(anims.idle);
+        }
+        checkReady();
+      }, (xhr) => {
+        if (xhr.total > 0 && loadedCount < 2) {
+          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          loadingEl.innerText = 'Загрузка 3D-мира: ' + pct + '%';
+        }
+      }, () => {
+        loadingEl.innerText = 'Не удалось загрузить файл собаки';
+      });
+
+      function switchAnim(nextAction) {
+        if (!nextAction || nextAction === currentAction) return;
+        if (currentAction) currentAction.fadeOut(0.2);
+        nextAction.reset().fadeIn(0.2).play();
+        currentAction = nextAction;
+      }
+
+      document.getElementById('scale-down').onclick = () => { if (dog) dog.scale.multiplyScalar(0.5); };
+      document.getElementById('scale-up').onclick = () => { if (dog) dog.scale.multiplyScalar(2.0); };
+      document.getElementById('reset-pos').onclick = () => { if (dog) { dog.position.set(0, 3, 0); velocityY = 0; } };
+
+      let moveForward = 0, moveTurn = 0;
+      const joystick = nipplejs.create({
         zone: document.getElementById('joystick-zone'),
         mode: 'static', position: { left: '60px', bottom: '60px' }, color: 'white'
       });
@@ -149,71 +163,72 @@
         isSniffing = false;
       });
       joystick.on('end', () => { moveForward = 0; moveTurn = 0; });
-    }
 
-    const runBtn = document.getElementById('run-btn');
-    runBtn.addEventListener('touchstart', (e) => { e.preventDefault(); isRunningBtn = true; runBtn.classList.add('active'); });
-    runBtn.addEventListener('touchend', (e) => { e.preventDefault(); isRunningBtn = false; runBtn.classList.remove('active'); });
+      const runBtn = document.getElementById('run-btn');
+      runBtn.addEventListener('touchstart', (e) => { e.preventDefault(); isRunningBtn = true; runBtn.classList.add('active'); });
+      runBtn.addEventListener('touchend', (e) => { e.preventDefault(); isRunningBtn = false; runBtn.classList.remove('active'); });
 
-    const sniffBtn = document.getElementById('sniff-btn');
-    sniffBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      if (anims.sniff) { isSniffing = true; switchAnim(anims.sniff); }
-    });
+      const sniffBtn = document.getElementById('sniff-btn');
+      sniffBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (anims.sniff) { isSniffing = true; switchAnim(anims.sniff); }
+      });
 
-    let velocityY = 0;
-    const raycaster = new THREE.Raycaster();
-    const clock = new THREE.Clock();
+      const raycaster = new THREE.Raycaster();
+      const clock = new THREE.Clock();
 
-    function animate() {
-      requestAnimationFrame(animate);
-      const delta = clock.getDelta();
-      if (mixer) mixer.update(delta);
+      function animate() {
+        requestAnimationFrame(animate);
+        const delta = clock.getDelta();
+        if (mixer) mixer.update(delta);
 
-      if (dog) {
-        const scale = dog.scale.y;
-        const isMoving = Math.abs(moveForward) > 0.1 || Math.abs(moveTurn) > 0.1;
-        const speed = isRunningBtn ? 0.24 : 0.09;
+        if (dog) {
+          const scale = dog.scale.y;
+          const isMoving = Math.abs(moveForward) > 0.1 || Math.abs(moveTurn) > 0.1;
+          const speed = isRunningBtn ? 0.24 : 0.09;
 
-        dog.rotation.y += moveTurn * 0.05;
-        dog.translateZ(moveForward * speed * scale);
+          dog.rotation.y += moveTurn * 0.05;
+          dog.translateZ(moveForward * speed * scale);
 
-        if (isMoving) {
-          isSniffing = false;
-          switchAnim(isRunningBtn && anims.run ? anims.run : anims.walk);
-        } else if (!isSniffing) {
-          switchAnim(anims.idle);
+          if (isMoving) {
+            isSniffing = false;
+            switchAnim(isRunningBtn && anims.run ? anims.run : anims.walk);
+          } else if (!isSniffing) {
+            switchAnim(anims.idle);
+          }
+
+          const rayOrigin = new THREE.Vector3(dog.position.x, dog.position.y + 2 * scale, dog.position.z);
+          raycaster.set(rayOrigin, new THREE.Vector3(0, -1, 0));
+          const intersects = raycaster.intersectObjects(mapMeshes, true);
+
+          let groundY = -50;
+          if (intersects.length > 0) groundY = intersects[0].point.y;
+
+          velocityY -= 0.012 * scale;
+          dog.position.y += velocityY;
+
+          if (dog.position.y <= groundY) {
+            dog.position.y = groundY;
+            velocityY = 0;
+          }
+
+          const camOffset = new THREE.Vector3(0, 2.2 * scale, -4.5 * scale).applyQuaternion(dog.quaternion);
+          camera.position.lerp(dog.position.clone().add(camOffset), 0.12);
+          camera.lookAt(dog.position.x, dog.position.y + 1 * scale, dog.position.z);
         }
 
-        const rayOrigin = new THREE.Vector3(dog.position.x, dog.position.y + 2 * scale, dog.position.z);
-        raycaster.set(rayOrigin, new THREE.Vector3(0, -1, 0));
-        const intersects = raycaster.intersectObjects(mapMeshes, true);
-
-        let groundY = -50;
-        if (intersects.length > 0) groundY = intersects[0].point.y;
-
-        velocityY -= 0.012 * scale;
-        dog.position.y += velocityY;
-
-        if (dog.position.y <= groundY) {
-          dog.position.y = groundY;
-          velocityY = 0;
-        }
-
-        const camOffset = new THREE.Vector3(0, 2.2 * scale, -4.5 * scale).applyQuaternion(dog.quaternion);
-        camera.position.lerp(dog.position.clone().add(camOffset), 0.12);
-        camera.lookAt(dog.position.x, dog.position.y + 1 * scale, dog.position.z);
+        renderer.render(scene, camera);
       }
+      animate();
 
-      renderer.render(scene, camera);
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
     }
-    animate();
 
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+    init();
   </script>
 </body>
 </html>
