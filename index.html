@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>3D Dog Game</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1a1a1a; touch-action: none; font-family: sans-serif; }
+    #joystick-zone { position: absolute; bottom: 30px; left: 30px; width: 120px; height: 120px; }
+    .action-btns {
+      position: absolute; bottom: 35px; right: 25px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end;
+    }
+    .round-btn {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.3); border: 2px solid #fff;
+      color: #fff; font-weight: bold; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; user-select: none;
+    }
+    .round-btn:active, .round-btn.active { background: rgba(255, 200, 0, 0.65); border-color: #ffd700; }
+    #controls {
+      position: absolute; top: 15px; left: 15px; display: flex; gap: 8px; z-index: 10;
+    }
+    .btn {
+      background: rgba(0, 0, 0, 0.6); color: #fff; border: 1px solid #fff;
+      padding: 6px 10px; border-radius: 8px; font-size: 13px;
+    }
+    #loading {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      color: #fff; font-size: 18px; background: rgba(0,0,0,0.7); padding: 15px 25px; border-radius: 12px;
+    }
+  </style>
+  <script src="https://cloudflare.com"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://cloudflare.com"></script>
+</head>
+<body>
+  <div id="loading">Загрузка 3D-мира...</div>
+  <div id="controls">
+    <button class="btn" onclick="changeScale(0.5)">Собака -</button>
+    <button class="btn" onclick="changeScale(2.0)">Собака +</button>
+    <button class="btn" onclick="resetPos()">Сброс позиции</button>
+  </div>
+  <div id="joystick-zone"></div>
+  <div class="action-btns">
+    <div id="sniff-btn" class="round-btn">НЮХАТЬ</div>
+    <div id="run-btn" class="round-btn">БЕГ</div>
+  </div>
+
+  <script>
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 20, 120);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    document.body.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.3);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    dirLight.position.set(15, 30, 15);
+    scene.add(dirLight);
+
+    const loader = new THREE.GLTFLoader();
+    let dog, mixer, anims = {}, currentAction = null;
+    let mapMeshes = [], loadedCount = 0;
+    let isSniffing = false, isRunningBtn = false;
+
+    function checkLoaded() {
+      loadedCount++;
+      if (loadedCount >= 2) document.getElementById('loading').style.display = 'none';
+    }
+
+    loader.load('./map.glb', (gltf) => {
+      const map = gltf.scene;
+      scene.add(map);
+      map.traverse((child) => { if (child.isMesh) mapMeshes.push(child); });
+      checkLoaded();
+    });
+
+    loader.load('./dog.glb', (gltf) => {
+      dog = gltf.scene;
+      dog.position.set(0, 5, 0);
+      scene.add(dog);
+
+      const clips = gltf.animations;
+      if (clips && clips.length > 0) {
+        mixer = new THREE.AnimationMixer(dog);
+
+        // Привязка строго по номерам из glTF Viewer (индекс = номер - 1)
+        if (clips[2]) {
+          anims.sniff = mixer.clipAction(clips[2]); // 3. Без названия (принюхивание)
+          anims.sniff.setLoop(THREE.LoopOnce);
+          anims.sniff.clampWhenFinished = true;
+        }
+        if (clips[5]) anims.idle = mixer.clipAction(clips[5]); // 6. dog_dog_squat (стоит и виляет хвостом)
+        if (clips[8]) anims.run = mixer.clipAction(clips[8]);  // 9. dog_run (бег)
+        if (clips[9]) anims.walk = mixer.clipAction(clips[9]); // 10. dog_walk (ходьба)
+
+        // Возврат в обычное состояние после окончания принюхивания
+        mixer.addEventListener('finished', (e) => {
+          if (e.action === anims.sniff) {
+            isSniffing = false;
+          }
+        });
+
+        switchAnim(anims.idle);
+      }
+      checkLoaded();
+    });
+
+    function switchAnim(nextAction) {
+      if (!nextAction || nextAction === currentAction) return;
+      if (currentAction) currentAction.fadeOut(0.2);
+      nextAction.reset().fadeIn(0.2).play();
+      currentAction = nextAction;
+    }
+
+    window.changeScale = (factor) => {
+      if (dog) dog.scale.multiplyScalar(factor);
+    };
+
+    window.resetPos = () => {
+      if (dog) { dog.position.set(0, 5, 0); velocityY = 0; }
+    };
+
+    // Джойстик
+    let moveForward = 0, moveTurn = 0;
+    const joystick = nipplejs.create({
+      zone: document.getElementById('joystick-zone'),
+      mode: 'static', position: { left: '60px', bottom: '60px' }, color: 'white'
+    });
+    joystick.on('move', (evt, data) => {
+      moveForward = data.vector.y;
+      moveTurn = -data.vector.x;
+      isSniffing = false; // Прерываем принюхивание, если начали идти
+    });
+    joystick.on('end', () => { moveForward = 0; moveTurn = 0; });
+
+    // Кнопка БЕГ (удержание)
+    const runBtn = document.getElementById('run-btn');
+    runBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      isRunningBtn = true;
+      runBtn.classList.add('active');
+    });
+    runBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      isRunningBtn = false;
+      runBtn.classList.remove('active');
+    });
+
+    // Кнопка НЮХАТЬ (одиночное нажатие)
+    const sniffBtn = document.getElementById('sniff-btn');
+    sniffBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (anims.sniff) {
+        isSniffing = true;
+        switchAnim(anims.sniff);
+      }
+    });
+
+    let velocityY = 0;
+    const raycaster = new THREE.Raycaster();
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      if (mixer) mixer.update(delta);
+
+      if (dog) {
+        const scale = dog.scale.y;
+        const isMoving = Math.abs(moveForward) > 0.1 || Math.abs(moveTurn) > 0.1;
+
+        // Скорость выше, если зажата кнопка БЕГ
+        const speed = isRunningBtn ? 0.24 : 0.09;
+
+        dog.rotation.y += moveTurn * 0.05;
+        dog.translateZ(moveForward * speed * scale);
+
+        // Выбор анимации
+        if (isMoving) {
+          isSniffing = false;
+          if (isRunningBtn && anims.run) {
+            switchAnim(anims.run);
+          } else {
+            switchAnim(anims.walk);
+          }
+        } else if (!isSniffing) {
+          switchAnim(anims.idle);
+        }
+
+        // Проверка пола под лапами
+        const rayOrigin = new THREE.Vector3(dog.position.x, dog.position.y + 2 * scale, dog.position.z);
+        raycaster.set(rayOrigin, new THREE.Vector3(0, -1, 0));
+        const intersects = raycaster.intersectObjects(mapMeshes, true);
+
+        let groundY = -50;
+        if (intersects.length > 0) groundY = intersects[0].point.y;
+
+        velocityY -= 0.012 * scale;
+        dog.position.y += velocityY;
+
+        if (dog.position.y <= groundY) {
+          dog.position.y = groundY;
+          velocityY = 0;
+        }
+
+        // Камера за спиной собаки
+        const camOffset = new THREE.Vector3(0, 2.2 * scale, -4.5 * scale).applyQuaternion(dog.quaternion);
+        camera.position.lerp(dog.position.clone().add(camOffset), 0.12);
+        camera.lookAt(dog.position.x, dog.position.y + 1 * scale, dog.position.z);
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
